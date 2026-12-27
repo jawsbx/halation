@@ -1,0 +1,8 @@
+[
+  {"id": "spotify:track:pretend1", "title": "Soft Heat", "artist": "Odd Marrow", "album": "KILN", "albumArtist": "Odd Marrow", "length": 14, "cover": "kiln"},
+  {"id": "spotify:track:pretend2", "title": "A Very Long Song Title That Has to Wrap Onto Several Lines (feat. Someone Else) [Remastered]", "artist": "Paper Lanterns, Glass Harbour & Friends", "album": "Long Way Up", "albumArtist": "Various Artists", "length": 14, "cover": "up"},
+  {"id": "spotify:ad:pretend3", "title": "Advertisement", "artist": "", "album": "", "albumArtist": "", "length": 8},
+  {"id": "spotify:local:Demo:Tape:No+Cover:14", "title": "No Cover at All", "artist": "Demo Tape", "album": "", "albumArtist": "", "length": 14},
+  {"id": "spotify:track:pretend4", "title": "夜の海 — Море", "artist": "静かな波", "album": "Slow Bloom", "albumArtist": "静かな波", "length": 14, "cover": "bloom"},
+  {"id": "spotify:track:pretend5", "title": "Glass Harbour", "artist": "Night Ferry", "album": "Harbour Lights", "albumArtist": "Night Ferry", "length": 14, "cover": "sea"}
+]

@@ -1,0 +1,12 @@
+{
+ "spotify:track:pretend1": [
+  "version: '1.0'\nmetadata:\n  title: Soft Heat\n  artist: Odd Marrow\nlines:\n- text: 'Leave the oven door a little open'\n  start_ms: 900\n  end_ms: 3700\n  words:\n  - text: 'Leave '\n    start_ms: 900\n  - text: 'the '\n    start_ms: 1200\n  - text: 'oven '\n    start_ms: 1380\n  - text: 'door '\n    start_ms: 1750\n  - text: 'a '\n    start_ms: 2100\n  - text: 'little '\n    start_ms: 2250\n  - text: 'open'\n    start_ms: 2650\n- text: 'I like the way it glows'\n  start_ms: 3900\n  end_ms: 6900\n  words:\n  - text: 'I '\n    start_ms: 3900\n  - text: 'like '\n    start_ms: 4080\n  - text: 'the '\n    start_ms: 4350\n  - text: 'way '\n    start_ms: 4500\n  - text: 'it '\n    start_ms: 4750\n  - text: 'glows'\n    start_ms: 4950\n- text: 'la-la-la low'\n  start_ms: 7300\n  end_ms: 9000\n  words:\n  - text: 'la'\n    start_ms: 7300\n  - text: '-la'\n    start_ms: 7600\n  - text: '-la '\n    start_ms: 7900\n  - text: 'low'\n    start_ms: 8200\n",
+  "version: '1.0'\nmetadata:\n  title: Soft Heat\n  artist: Odd Marrow\nlines:\n- text: 'Leave the oven door a little open'\n  start_ms: 1150\n  end_ms: 3950\n- text: 'I like the way it glows'\n  start_ms: 4150\n  end_ms: 7150\n- text: 'la-la-la low'\n  start_ms: 7550\n  end_ms: 9250\n"
+ ],
+ "spotify:track:pretend4": [
+  "version: '1.0'\nmetadata:\n  title: 夜の海\n  artist: 静かな波\nlines:\n- text: '静かな波が歌っている'\n  start_ms: 1200\n  end_ms: 4200\n  words:\n  - text: '静かな波が'\n    start_ms: 1200\n  - text: '歌っている'\n    start_ms: 2600\n- text: '夜の海で待っている'\n  start_ms: 4600\n  end_ms: 8000\n  words:\n  - text: '夜の海で'\n    start_ms: 4600\n  - text: '待っている'\n    start_ms: 6100\n"
+ ],
+ "spotify:track:pretend5": [
+  "version: '1.0'\nmetadata:\n  title: Glass Harbour\n  artist: Night Ferry\nlines:\n- text: 'Count the harbour lights with me'\n  start_ms: 1000\n  end_ms: 3800\n- text: 'one for every boat'\n  start_ms: 3800\n  end_ms: 6400\n- text: 'that didn''t sail'\n  start_ms: 6400\n  end_ms: 9000\n"
+ ]
+}
