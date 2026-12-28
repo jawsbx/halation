@@ -9,7 +9,10 @@ pub struct ProcessTap {
     samples: Arc<Mutex<Vec<f32>>>,
     tap: u32,
     device: u32,
+    proc_id: *mut c_void,
 }
+
+unsafe impl Send for ProcessTap {}
 
 pub fn open_process_tap() -> Result<Box<dyn AudioCapture>, CaptureError> {
     Ok(Box::new(ProcessTap {
@@ -17,6 +20,7 @@ pub fn open_process_tap() -> Result<Box<dyn AudioCapture>, CaptureError> {
         samples: Arc::new(Mutex::new(Vec::new())),
         tap: 0,
         device: 0,
+        proc_id: std::ptr::null_mut(),
     }))
 }
 
@@ -28,8 +32,6 @@ impl AudioCapture for ProcessTap {
                 step: "spotify process".into(),
             });
         }
-        // CATapDescription stereo mixdown of those processes, then a private
-        // aggregate device. The IO callback only copies samples.
         let tap = create_tap(&processes)?;
         self.tap = tap;
         self.rate = tap_rate(tap).unwrap_or(48000.0);
@@ -39,18 +41,30 @@ impl AudioCapture for ProcessTap {
                 step: "format".into(),
             });
         }
-        self.device = create_aggregate(tap)?;
-        start_device(self.device, Arc::clone(&self.samples))?;
+        let uid = tap_uid(tap).ok_or(CaptureError {
+            step: "tap uid".into(),
+        })?;
+        self.device = create_aggregate(&uid)?;
+        self.proc_id = start_device(self.device, Arc::clone(&self.samples))?;
         Ok(())
     }
 
     fn stop(&mut self) {
         if self.device != 0 {
-            destroy_device(self.device);
+            unsafe {
+                if !self.proc_id.is_null() {
+                    AudioDeviceStop(self.device, self.proc_id);
+                    AudioDeviceDestroyIOProcID(self.device, self.proc_id);
+                }
+                AudioHardwareDestroyAggregateDevice(self.device);
+            }
             self.device = 0;
+            self.proc_id = std::ptr::null_mut();
         }
         if self.tap != 0 {
-            destroy_tap(self.tap);
+            unsafe {
+                AudioHardwareDestroyProcessTap(self.tap);
+            }
             self.tap = 0;
         }
     }
@@ -81,8 +95,8 @@ fn spotify_processes() -> Vec<u32> {
         .collect()
 }
 
-// Core Audio and the Objective-C runtime. These symbols exist only on macOS.
 #[link(name = "CoreAudio", kind = "framework")]
+#[link(name = "CoreFoundation", kind = "framework")]
 #[link(name = "objc")]
 extern "C" {
     fn AudioObjectGetPropertyDataSize(
@@ -102,10 +116,37 @@ extern "C" {
     ) -> i32;
     fn AudioHardwareCreateProcessTap(description: *mut c_void, tap: *mut u32) -> i32;
     fn AudioHardwareDestroyProcessTap(tap: u32) -> i32;
-    fn AudioHardwareCreateAggregateDevice(description: *mut c_void, device: *mut u32) -> i32;
+    fn AudioHardwareCreateAggregateDevice(description: *const c_void, device: *mut u32) -> i32;
     fn AudioHardwareDestroyAggregateDevice(device: u32) -> i32;
+    fn AudioDeviceCreateIOProcID(
+        device: u32,
+        callback: extern "C" fn(
+            u32,
+            *const c_void,
+            *const AudioBufferList,
+            *const c_void,
+            *mut AudioBufferList,
+            *const c_void,
+            *mut c_void,
+        ) -> i32,
+        client: *mut c_void,
+        proc_id: *mut *mut c_void,
+    ) -> i32;
+    fn AudioDeviceDestroyIOProcID(device: u32, proc_id: *mut c_void) -> i32;
     fn AudioDeviceStart(device: u32, proc_id: *mut c_void) -> i32;
     fn AudioDeviceStop(device: u32, proc_id: *mut c_void) -> i32;
+    fn CFStringCreateWithCString(alloc: *const c_void, text: *const i8, encoding: u32) -> *mut c_void;
+    fn CFDictionaryCreateMutable(
+        alloc: *const c_void,
+        capacity: isize,
+        keys: *const c_void,
+        values: *const c_void,
+    ) -> *mut c_void;
+    fn CFDictionarySetValue(dict: *mut c_void, key: *const c_void, value: *const c_void);
+    fn CFArrayCreateMutable(alloc: *const c_void, capacity: isize, callbacks: *const c_void) -> *mut c_void;
+    fn CFArrayAppendValue(array: *mut c_void, value: *const c_void);
+    fn CFNumberCreate(alloc: *const c_void, kind: isize, value: *const c_void) -> *mut c_void;
+    fn CFRelease(value: *const c_void);
     fn objc_getClass(name: *const i8) -> *mut c_void;
     fn sel_registerName(name: *const i8) -> *mut c_void;
     fn objc_msgSend();
@@ -118,27 +159,41 @@ struct AudioAddress {
     element: u32,
 }
 
+#[repr(C)]
+struct AudioBuffer {
+    channels: u32,
+    bytes: u32,
+    data: *mut f32,
+}
+
+#[repr(C)]
+struct AudioBufferList {
+    count: u32,
+    buffers: [AudioBuffer; 1],
+}
+
 const SYSTEM: u32 = 1;
 const PROCESS_LIST: u32 = u32::from_be_bytes(*b"prs#");
 const BUNDLE_ID: u32 = u32::from_be_bytes(*b"pbid");
 const TAP_FORMAT: u32 = u32::from_be_bytes(*b"tfmt");
+const TAP_UID: u32 = u32::from_be_bytes(*b"tuid");
 const GLOBAL: u32 = u32::from_be_bytes(*b"glob");
-const MAIN: u32 = 0;
+const UTF8: u32 = 0x0800_0100;
+const NUMBER_SINT32: isize = 3;
 
 fn address(selector: u32) -> AudioAddress {
     AudioAddress {
         selector,
         scope: GLOBAL,
-        element: MAIN,
+        element: 0,
     }
 }
 
 fn audio_process_list() -> Vec<u32> {
     let address = address(PROCESS_LIST);
     let mut size = 0u32;
-    let status = unsafe {
-        AudioObjectGetPropertyDataSize(SYSTEM, &address, 0, std::ptr::null(), &mut size)
-    };
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(SYSTEM, &address, 0, std::ptr::null(), &mut size) };
     if status != 0 || size == 0 {
         return Vec::new();
     }
@@ -161,12 +216,20 @@ fn audio_process_list() -> Vec<u32> {
 }
 
 fn process_bundle(process: u32) -> String {
-    let address = address(BUNDLE_ID);
+    cf_property(process, BUNDLE_ID).unwrap_or_default()
+}
+
+fn tap_uid(tap: u32) -> Option<String> {
+    cf_property(tap, TAP_UID)
+}
+
+fn cf_property(object: u32, selector: u32) -> Option<String> {
+    let address = address(selector);
     let mut value: *mut c_void = std::ptr::null_mut();
     let mut size = std::mem::size_of::<*mut c_void>() as u32;
     let status = unsafe {
         AudioObjectGetPropertyData(
-            process,
+            object,
             &address,
             0,
             std::ptr::null(),
@@ -175,15 +238,14 @@ fn process_bundle(process: u32) -> String {
         )
     };
     if status != 0 || value.is_null() {
-        return String::new();
+        None
+    } else {
+        Some(cfstring(value))
     }
-    cfstring(value)
 }
 
 fn cfstring(value: *mut c_void) -> String {
     unsafe {
-        let class = objc_getClass(CString::new("NSString").unwrap().as_ptr());
-        let _ = class;
         let sel = sel_registerName(CString::new("UTF8String").unwrap().as_ptr());
         let msg: extern "C" fn(*mut c_void, *mut c_void) -> *const i8 =
             std::mem::transmute(objc_msgSend as *const ());
@@ -220,7 +282,13 @@ fn create_tap(processes: &[u32]) -> Result<u32, CaptureError> {
                 step: "tap description".into(),
             });
         }
-        set_bool(description, "setPrivate:", true);
+        let set_private: extern "C" fn(*mut c_void, *mut c_void, bool) =
+            std::mem::transmute(objc_msgSend as *const ());
+        set_private(
+            description,
+            sel_registerName(CString::new("setPrivate:").unwrap().as_ptr()),
+            true,
+        );
         let mut tap = 0u32;
         let status = AudioHardwareCreateProcessTap(description, &mut tap);
         if status != 0 {
@@ -241,7 +309,10 @@ fn nsarray_of_numbers(processes: &[u32]) -> *mut c_void {
         let init: extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void =
             std::mem::transmute(objc_msgSend as *const ());
         let array = init(
-            alloc(array_class, sel_registerName(CString::new("alloc").unwrap().as_ptr())),
+            alloc(
+                array_class,
+                sel_registerName(CString::new("alloc").unwrap().as_ptr()),
+            ),
             sel_registerName(CString::new("init").unwrap().as_ptr()),
         );
         let add: extern "C" fn(*mut c_void, *mut c_void, *mut c_void) =
@@ -261,18 +332,6 @@ fn nsarray_of_numbers(processes: &[u32]) -> *mut c_void {
             );
         }
         array
-    }
-}
-
-fn set_bool(object: *mut c_void, selector: &str, value: bool) {
-    unsafe {
-        let msg: extern "C" fn(*mut c_void, *mut c_void, bool) =
-            std::mem::transmute(objc_msgSend as *const ());
-        msg(
-            object,
-            sel_registerName(CString::new(selector).unwrap().as_ptr()),
-            value,
-        );
     }
 }
 
@@ -319,40 +378,96 @@ fn tap_rate(tap: u32) -> Option<f64> {
     }
 }
 
-fn create_aggregate(tap: u32) -> Result<u32, CaptureError> {
-    // A private aggregate that holds only the tap, so a microphone is never involved.
-    let _ = tap;
-    let mut device = 0u32;
-    // Building the CFDictionary needs Core Foundation. If that is unavailable, fail closed.
-    let status = unsafe { AudioHardwareCreateAggregateDevice(std::ptr::null_mut(), &mut device) };
-    if status != 0 || device == 0 {
-        return Err(CaptureError {
-            step: "aggregate device".into(),
-        });
-    }
-    Ok(device)
+fn cfstr(text: &str) -> *mut c_void {
+    let c = CString::new(text).unwrap();
+    unsafe { CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), UTF8) }
 }
 
-fn start_device(device: u32, samples: Arc<Mutex<Vec<f32>>>) -> Result<(), CaptureError> {
-    let _ = samples;
-    let status = unsafe { AudioDeviceStart(device, std::ptr::null_mut()) };
+fn create_aggregate(tap_uid: &str) -> Result<u32, CaptureError> {
+    unsafe {
+        let dict = CFDictionaryCreateMutable(std::ptr::null(), 0, std::ptr::null(), std::ptr::null());
+        let name = cfstr("Halation");
+        let uid = cfstr(&format!("local.halation.tap.{}", tap_uid));
+        let private = {
+            let yes: i32 = 1;
+            CFNumberCreate(std::ptr::null(), NUMBER_SINT32, &yes as *const _ as *const c_void)
+        };
+        let taps = CFArrayCreateMutable(std::ptr::null(), 0, std::ptr::null());
+        let sub = CFDictionaryCreateMutable(std::ptr::null(), 0, std::ptr::null(), std::ptr::null());
+        let sub_uid = cfstr(tap_uid);
+        CFDictionarySetValue(sub, cfstr("uid") as *const c_void, sub_uid as *const c_void);
+        CFArrayAppendValue(taps, sub as *const c_void);
+        CFDictionarySetValue(dict, cfstr("name") as *const c_void, name as *const c_void);
+        CFDictionarySetValue(dict, cfstr("uid") as *const c_void, uid as *const c_void);
+        CFDictionarySetValue(dict, cfstr("private") as *const c_void, private as *const c_void);
+        CFDictionarySetValue(dict, cfstr("taps") as *const c_void, taps as *const c_void);
+        let mut device = 0u32;
+        let status = AudioHardwareCreateAggregateDevice(dict as *const c_void, &mut device);
+        CFRelease(dict);
+        if status != 0 || device == 0 {
+            return Err(CaptureError {
+                step: format!("aggregate {status}"),
+            });
+        }
+        Ok(device)
+    }
+}
+
+extern "C" fn copy_samples(
+    _device: u32,
+    _now: *const c_void,
+    input: *const AudioBufferList,
+    _input_time: *const c_void,
+    _output: *mut AudioBufferList,
+    _output_time: *const c_void,
+    client: *mut c_void,
+) -> i32 {
+    if input.is_null() || client.is_null() {
+        return 0;
+    }
+    let samples = unsafe { &*(client as *const Mutex<Vec<f32>>) };
+    let list = unsafe { &*input };
+    if list.count == 0 {
+        return 0;
+    }
+    let buffer = &list.buffers[0];
+    if buffer.data.is_null() || buffer.channels == 0 {
+        return 0;
+    }
+    let frames = (buffer.bytes / 4 / buffer.channels) as usize;
+    let channels = buffer.channels as usize;
+    let mut mixed = Vec::with_capacity(frames);
+    for frame in 0..frames {
+        let mut sum = 0.0;
+        for channel in 0..channels {
+            sum += unsafe { *buffer.data.add(frame * channels + channel) };
+        }
+        mixed.push(sum / channels as f32);
+    }
+    if let Ok(mut guard) = samples.lock() {
+        guard.extend(mixed);
+        if guard.len() > 48000 {
+            let extra = guard.len() - 48000;
+            guard.drain(0..extra);
+        }
+    }
+    0
+}
+
+fn start_device(device: u32, samples: Arc<Mutex<Vec<f32>>>) -> Result<*mut c_void, CaptureError> {
+    let client = Arc::into_raw(samples) as *mut c_void;
+    let mut proc_id = std::ptr::null_mut();
+    let status = unsafe { AudioDeviceCreateIOProcID(device, copy_samples, client, &mut proc_id) };
+    if status != 0 {
+        return Err(CaptureError {
+            step: format!("callback {status}"),
+        });
+    }
+    let status = unsafe { AudioDeviceStart(device, proc_id) };
     if status != 0 {
         return Err(CaptureError {
             step: format!("start {status}"),
         });
     }
-    Ok(())
-}
-
-fn destroy_device(device: u32) {
-    unsafe {
-        AudioDeviceStop(device, std::ptr::null_mut());
-        AudioHardwareDestroyAggregateDevice(device);
-    }
-}
-
-fn destroy_tap(tap: u32) {
-    unsafe {
-        AudioHardwareDestroyProcessTap(tap);
-    }
+    Ok(proc_id)
 }
