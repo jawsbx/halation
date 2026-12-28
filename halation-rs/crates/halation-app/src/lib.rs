@@ -1,7 +1,14 @@
 //! Platform adapters for Halation.
 //!
 //! Spotify, sound capture, settings, and caches sit behind traits so the
-//! portable core stays free of OS details. The window and renderer come later.
+//! portable core stays free of OS details. The window draws the room with wgpu.
+
+mod print;
+mod renderer;
+mod room;
+mod tail;
+mod text;
+mod window;
 
 mod cache;
 mod capture;
@@ -33,6 +40,12 @@ pub use spotify::{open_spotify, MprisMetadata, RealSpotifyLink};
 pub use capture::choose_linux_node;
 pub use halation_core::{SpotifyCommand, SpotifyLink, SpotifyState};
 pub use spotify::state_from_mpris;
+
+pub use window::run;
+
+pub mod print_for_tests {
+    pub use crate::print::{paper_print, torn_print};
+}
 
 /// Test helper so adapter tests can fake HTTP answers.
 pub fn test_http(code: u16, data: Vec<u8>) -> http::HttpAnswer {

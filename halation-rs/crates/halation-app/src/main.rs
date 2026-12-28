@@ -1,6 +1,5 @@
 fn main() {
-    println!(
-        "Halation adapters ready ({})",
-        halation_core::crate_name()
-    );
+    let fake = std::env::args().any(|arg| arg == "--fake")
+        || std::env::var("HALATION_FAKE").ok().as_deref() == Some("1");
+    halation_app::run(fake);
 }

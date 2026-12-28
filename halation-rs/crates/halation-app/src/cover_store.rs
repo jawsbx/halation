@@ -86,6 +86,10 @@ pub fn cache_name(text: &str) -> String {
         .collect()
 }
 
+pub fn pixels_from_rgba(image: &image::RgbaImage, side: u32) -> Pixels {
+    pixels_from(&image::DynamicImage::ImageRgba8(image.clone()), side)
+}
+
 pub fn pixels_from(image: &image::DynamicImage, side: u32) -> Pixels {
     let small = image.resize_exact(side, side, image::imageops::FilterType::Triangle);
     let rgb = small.to_rgb8();
