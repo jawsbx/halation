@@ -6,7 +6,7 @@ enum Spot: Hashable {
     case previous, play, next, tune
     case message
     case allowSpotify, allowAudio, finish
-    case close, scene, light, marks, lyrics, glow, covers, display, earlier, later, beat
+    case close, scene, light, marks, lyrics, glow, covers, display, showAs, earlier, later, beat
 }
 
 /// One row of the Tune panel with a few answers to pick from.
@@ -28,6 +28,10 @@ struct Choice {
     var displays: [Display] = []
     var displayID: String?
     @ObservationIgnored var chooseDisplay: (String) -> Void = { _ in }
+    var showAs = ShowAs.fullScreen
+    @ObservationIgnored var chooseShowAs: (ShowAs) -> Void = { _ in }
+    /// Nothing drawn in a wallpaper can be pressed, so the bar and its buttons stay away.
+    var isWallpaper = false
     @ObservationIgnored private var touchedAt = -Double.infinity
     @ObservationIgnored var hasVoiceOver: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
@@ -46,7 +50,7 @@ struct Choice {
         model.finishSetupIfReady(now: now)
         if model.isSettingUp, isTuning { isTuning = false; focus = nil }
         if let focus, !spots.contains(focus) { self.focus = nil }
-        let shows = model.isSettingUp == false && model.hasSong && (now - touchedAt < Self.staysFor || model.shownState == .paused || focus != nil || isTuning || hasVoiceOver())
+        let shows = !isWallpaper && model.isSettingUp == false && model.hasSong && (now - touchedAt < Self.staysFor || model.shownState == .paused || focus != nil || isTuning || hasVoiceOver())
         if isShown != shows { isShown = shows }
     }
 
@@ -73,10 +77,11 @@ struct Choice {
         }
         var all: [Spot] = []
         if isTuning {
-            all = [.close, .scene, .light, .marks, .lyrics, .glow, .covers, .display]
+            all = [.close, .scene, .light, .marks, .lyrics, .glow, .covers, .display, .showAs]
             if canNudge { all += [.earlier, .later] }
             if beatHelp != nil { all.append(.beat) }
         }
+        if isWallpaper { return all }
         if model.fix != nil { all.append(.message) }
         if model.hasSong { all += [.previous, .play, .next, .tune] }
         return all
@@ -103,7 +108,7 @@ struct Choice {
         case .earlier: model.nudgeLyrics(-1)
         case .later: model.nudgeLyrics(1)
         case .beat: if let fix = beatHelp { model.perform(fix) }
-        case .scene, .light, .marks, .lyrics, .covers, .display: adjust(spot, 1, wraps: true)
+        case .scene, .light, .marks, .lyrics, .covers, .display, .showAs: adjust(spot, 1, wraps: true)
         case .glow: break
         }
         touch()
@@ -138,6 +143,7 @@ struct Choice {
                 guard let self, displays.indices.contains($0) else { return }
                 chooseDisplay(displays[$0].id)
             },
+            row(.showAs, "Show as", showAs) { [weak self] in self?.chooseShowAs($0) },
         ]
     }
 

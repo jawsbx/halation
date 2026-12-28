@@ -61,7 +61,8 @@ final class FigtreeTests: XCTestCase {
         defer { Settings.shared.displayID = saved }
         let room = RoomController(model: RoomModel(link: FakeSpotifyLink(songs: []), listensToSound: false))
         room.open()
-        defer { room.window.orderOut(nil) }
+        defer { room.window.orderOut(nil); room.close() }
+        room.set(.fullScreen)
         for display in Displays.connected() {
             room.choose(displayID: display.id)
             XCTAssertEqual(room.window.frame, display.frame, display.name)

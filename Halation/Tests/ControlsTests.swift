@@ -58,7 +58,7 @@ private final class QuietLink: SpotifyLink, @unchecked Sendable {
         let (controls, _, store) = try made(), settings = controls.settings
         controls.displays = [Display(id: "a", name: "Built-in Retina Display", isBuiltIn: true, frame: .zero), Display(id: "b", name: "Sceptre F27", isBuiltIn: false, frame: .zero)]; controls.displayID = "a"
         var display: String?; controls.chooseDisplay = { display = $0 }
-        XCTAssertEqual(controls.rows.map(\.title), ["Scene", "Light", "Marks", "Lyrics", "Other covers", "Display"]); XCTAssertEqual(controls.rows.last?.options, ["MacBook", "Sceptre"])
+        XCTAssertEqual(controls.rows.map(\.title), ["Scene", "Light", "Marks", "Lyrics", "Other covers", "Display", "Show as"]); XCTAssertEqual(controls.rows[5].options, ["MacBook", "Sceptre"]); XCTAssertEqual(controls.rows.last?.options, ["Full screen", "Window", "Wallpaper"])
         for row in controls.rows { XCTAssertEqual(row.selected, 0, row.title); row.pick(1) }
         XCTAssertEqual(controls.model.choice, .cover); XCTAssertEqual(display, "b")
         controls.setGlow(9); XCTAssertEqual(settings.glow, 1.5); controls.setGlow(-1); XCTAssertEqual(settings.glow, 0); controls.setGlow(1); controls.adjust(.glow, -1)
@@ -205,6 +205,45 @@ private final class QuietLink: SpotifyLink, @unchecked Sendable {
         print("NAMES", names)
         for name in ["Previous song", "Pause", "Next song", "Tune the look", "Close", "Scene, Auto", "Glow", "Lyrics earlier"] { XCTAssertTrue(names.contains(name), name) }
         try await click(left + 306 * k, down(58)); XCTAssertFalse(controls.isTuning)
+    }
+
+    /// The real window, for a moment, under the desktop's icons.
+    func testWallpaper() async throws {
+        let (first, link, store) = try made(), room = RoomController(model: first.model), controls = room.controls, window = room.window
+        controls.hasVoiceOver = { false }
+        let saved = Settings.shared.displayID; defer { Settings.shared.displayID = saved }
+        room.open(); defer { window.orderOut(nil); room.close() }
+        XCTAssertEqual(room.shown, .fullScreen); XCTAssertFalse(window.ignoresMouseEvents)
+        controls.model.take(item(.paused)); controls.check(); XCTAssertTrue(controls.isShown)
+        controls.toggleTune(); let row = try XCTUnwrap(controls.rows.last); row.pick(2)
+        XCTAssertEqual(room.shown, .wallpaper); XCTAssertTrue(Settings(store: store).isWallpaper, "remembered")
+        XCTAssertGreaterThan(window.level.rawValue, Int(CGWindowLevelForKey(.desktopWindow)), "over macOS's picture")
+        XCTAssertLessThan(window.level.rawValue, Int(CGWindowLevelForKey(.desktopIconWindow)), "under the icons")
+        XCTAssertTrue(window.ignoresMouseEvents); XCTAssertEqual(window.frame, room.display?.frame); XCTAssertFalse(controls.isShown, "no bar that can't be pressed")
+        // Tune moves to a window of its own, clear of the menu bar and the Dock, and the keyboard still works there.
+        let tune = try XCTUnwrap(room.tuneWindow), area = try XCTUnwrap(NSScreen.screens.first { $0.frame == window.frame }).visibleFrame
+        XCTAssertGreaterThan(tune.frame.height, 200); XCTAssertTrue(area.contains(tune.frame), "\(tune.frame) in \(area)"); XCTAssertGreaterThan(tune.level, .normal)
+        XCTAssertFalse(controls.spots.contains(.play)); XCTAssertTrue(controls.spots.contains(.showAs))
+        tune.sendEvent(try key(49, " ")); XCTAssertEqual(link.sent, [.play])
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(window.level, Wallpaper.level, "stays there")
+        tune.sendEvent(try key(53)); XCTAssertFalse(controls.isTuning); try await Task.sleep(for: .milliseconds(250)); XCTAssertNil(room.tuneWindow)
+        window.sendEvent(try key(53)); XCTAssertEqual(room.shown, .wallpaper, "Escape doesn't take the wallpaper away")
+        // Setup needs buttons, so it comes forward and then goes back.
+        controls.model.startSetup(); try await Task.sleep(for: .milliseconds(700)); XCTAssertEqual(room.shown, .fullScreen); XCTAssertFalse(window.ignoresMouseEvents)
+        controls.model.finishSetup(); try await Task.sleep(for: .milliseconds(700)); XCTAssertEqual(room.shown, .wallpaper)
+        room.choose(.fullScreen); XCTAssertEqual(room.shown, .fullScreen); XCTAssertFalse(window.ignoresMouseEvents); XCTAssertFalse(Settings(store: store).isWallpaper)
+    }
+
+    func testWallpaperMenu() throws {
+        let (controls, link, _) = try made(); var picked: ShowAs?
+        let menu = NSMenu(), wallpaper = WallpaperMenu(controls: controls) { picked = $0 }
+        func titles() -> [String] { wallpaper.menuNeedsUpdate(menu); return menu.items.filter { !$0.isSeparatorItem }.map(\.title) }
+        func press(_ title: String) throws { _ = titles(); menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == title }, title)) }
+        controls.model.take(.closed); XCTAssertEqual(titles().first, Fix.openSpotify.title)
+        controls.model.take(item()); XCTAssertEqual(titles(), ["Soft Heat", "Pause", "Next Song", "Previous Song", "Tune…", "Show Full Screen", "Show in a Window", "Quit Halation"])
+        try press("Next Song"); try press("Previous Song"); try press("Pause"); XCTAssertEqual(link.sent, [.next, .previous, .pause]); XCTAssertEqual(titles()[1], "Play")
+        try press("Tune…"); XCTAssertTrue(controls.isTuning); try press("Show in a Window"); XCTAssertEqual(picked, .window)
     }
 
     func testSetupByKeyboard() throws {

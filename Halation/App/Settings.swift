@@ -31,6 +31,12 @@ enum MarksAmount: String, CaseIterable, Sendable {
         set { save(newValue, forKey: "displayID") }
     }
 
+    /// Opens as the desktop's wallpaper instead of full screen.
+    var isWallpaper: Bool {
+        get { values.bool(forKey: "isWallpaper") }
+        set { save(newValue, forKey: "isWallpaper") }
+    }
+
     var lightMode: LightMode {
         get { keep("lightMode") { $0.string(forKey: "lightMode").flatMap(LightMode.init) ?? .lap } }
         set { save(newValue.rawValue, forKey: "lightMode") }

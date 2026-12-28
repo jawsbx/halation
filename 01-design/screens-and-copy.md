@@ -24,7 +24,7 @@ Frames are in [frames](frames/). All songs, covers and lyrics in them are invent
 | Screen | Copy |
 | --- | --- |
 | [Controls](frames/Controls.jpg) | "1:04 of 3:34". Button names for VoiceOver: Previous song, Pause, Next song, Tune the look |
-| [Tune](frames/Tune.jpg) | Scene, Light, Marks, Lyrics, Glow, Other covers, Display, Lyric timing |
+| [Tune](frames/Tune.jpg) | Scene, Light, Marks, Lyrics, Glow, Other covers, Display, Show as, Lyric timing |
 | [First run](frames/FirstRun.jpg) | "Two permissions, then press play" |
 | [No lyrics](frames/NoLyrics.jpg) | "No synced lyrics for this one." Shown for about 8 seconds |
 | [Paused](frames/Paused.jpg) | No message. The play button and dimmed cover say it |
@@ -58,6 +58,7 @@ Frames are in [frames](frames/). All songs, covers and lyrics in them are invent
 | T | Open or close Tune |
 | 1, 2, 3, 0 | Cover, Words, Collage, Auto |
 | [ and ] | Lyrics 0.1 s earlier or later |
-| Escape | Close Tune, or leave full screen |
+| Escape | Close Tune, or leave full screen. A wallpaper stays |
 | Control-Command-F | Go back to full screen |
+| Control-Command-W | Turn wallpaper on or off |
 | D | Show or hide debug values, for checking only |

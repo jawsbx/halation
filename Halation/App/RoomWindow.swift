@@ -35,7 +35,12 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
     let debug = DebugValues()
     private let words = RoomWords(), awake = KeepAwake()
     let controls: Controls
-    private(set) var isFullScreen = true
+    /// What you picked. Setup has buttons to press, so a wallpaper waits until that's done.
+    private(set) var showAs = ShowAs.fullScreen
+    private(set) var shown = ShowAs.fullScreen
+    var isFullScreen: Bool { shown == .fullScreen }
+    private lazy var wallpaperMenu = WallpaperMenu(controls: controls) { [weak self] in self?.choose($0) }
+    private(set) var tuneWindow: TuneWindow?
     /// A small window's place in the stack. Only the long test run raises it, because a covered room stops drawing.
     var smallLevel = NSWindow.Level.normal
     private(set) var display: Display?
@@ -59,6 +64,7 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
         window.delegate = self
         window.onClick = { [weak self] in self?.controls.clicked() }
         controls.chooseDisplay = { [weak self] in self?.choose(displayID: $0) }
+        controls.chooseShowAs = { [weak self] in self?.choose($0) }
         window.onKey = { [weak self] in self?.handle($0) ?? false }
         let room = RoomHost(rootView: ZStack(alignment: .topLeading) {
             Color.black
@@ -76,28 +82,29 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.displaysChanged() }
         }
-        place()
-        show()
+        if model.settings.isWallpaper { showAs = .wallpaper }
+        refresh(always: true)
         pointer.start(moved: { [weak self] place in
             // Only over this window, so working on the other display doesn't bring the bar up.
-            guard let self, window.isVisible, window.level != Self.behind, window.frame.contains(place) else { return }
+            guard let self, shown != .wallpaper, window.isVisible, window.level != Self.behind, window.frame.contains(place) else { return }
             controls.touch()
         }, everyTime: { [weak self] in
             guard let self else { return }
             controls.check()
             if words.isBarShown != controls.isShown { words.isBarShown = controls.isShown }
+            updateTuneWindow()
         }) { [weak self] in
             guard let self, isFullScreen, NSApp.isActive else { return nil }
             return window.frame
         }
         yieldTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateLevel(); self?.updateAwake() }
+            MainActor.assumeIsolated { self?.refresh(); self?.updateLevel(); self?.updateAwake() }
         }
     }
 
-    /// Only while music plays and you can see the room.
-    private func updateAwake() { awake.isOn = model.shownState == .playing && !model.isSettingUp && window.occlusionState.contains(.visible) && !window.isMiniaturized }
-    func close() { awake.isOn = false }
+    /// Only while music plays and you can see the room. A wallpaper never keeps the display on.
+    private func updateAwake() { awake.isOn = shown != .wallpaper && model.shownState == .playing && !model.isSettingUp && window.occlusionState.contains(.visible) && !window.isMiniaturized }
+    func close() { awake.isOn = false; wallpaperMenu.isShown = false; tuneWindow?.orderOut(nil) }
 
     // MARK: Display
 
@@ -114,7 +121,7 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
         controls.displays = connected; controls.displayID = target.id
         let moved = target.id != display?.id
         display = target
-        if isFullScreen {
+        if shown != .window {
             if window.styleMask != .borderless { window.styleMask = .borderless }
             window.hasShadow = false
             window.setFrame(target.frame, display: true)
@@ -133,23 +140,51 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
 
     // MARK: Full screen
 
-    func setFullScreen(_ on: Bool) {
-        guard on != isFullScreen else { return }
-        isFullScreen = on
+    func setFullScreen(_ on: Bool) { set(on ? .fullScreen : .window) }
+
+    /// Your own choice. Only a wallpaper is remembered for next time.
+    func choose(_ new: ShowAs) { model.settings.isWallpaper = new == .wallpaper; set(new) }
+
+    func set(_ new: ShowAs) { showAs = new; refresh() }
+
+    private func refresh(always: Bool = false) {
+        let new = showAs == .wallpaper && model.isSettingUp ? ShowAs.fullScreen : showAs
+        if controls.showAs != showAs { controls.showAs = showAs }
+        guard always || new != shown else { return }
+        shown = new
+        controls.isWallpaper = new == .wallpaper; controls.check()
         place()
         show()
+        wallpaperMenu.isShown = new == .wallpaper
+        updateTuneWindow()
+    }
+
+    /// In a wallpaper the Tune panel gets a window of its own, because nothing behind your icons can be clicked.
+    private func updateTuneWindow() {
+        guard shown == .wallpaper, controls.isTuning, let display else { tuneWindow?.orderOut(nil); tuneWindow = nil; return }
+        let isNew = tuneWindow == nil
+        if isNew {
+            let new = TuneWindow(controls: controls, unit: RoomLayout(pixels: display.frame.size).scale * ControlsView.size)
+            new.onKey = { [weak self] in self?.handle($0) ?? false }
+            new.onClick = { [weak self] in self?.controls.clicked() }
+            tuneWindow = new
+        }
+        tuneWindow?.place(in: NSScreen.screens.first { $0.frame == display.frame }?.visibleFrame ?? display.frame)
+        if isNew { tuneWindow?.makeKeyAndOrderFront(nil) }
     }
 
     private func show() {
         // Full screen joins every space, so it also covers another app's own full screen. A small window stays in one.
-        window.collectionBehavior = isFullScreen ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenNone]
+        window.collectionBehavior = shown == .wallpaper ? Wallpaper.behavior : isFullScreen ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenNone]
+        // Clicks on a wallpaper belong to the desktop and its icons.
+        window.ignoresMouseEvents = shown == .wallpaper
         window.makeKeyAndOrderFront(nil)
     }
 
     /// Stay on top, unless you're using another app on this same display. Then the room waits behind it.
     private func updateLevel() {
         // macOS's permission question must never be hidden behind the room.
-        let level = macOSIsAsking ? .normal : !isFullScreen ? smallLevel : anotherAppNeedsThisDisplay() ? Self.behind : Self.onTop
+        let level = shown == .wallpaper ? Wallpaper.level : macOSIsAsking ? .normal : !isFullScreen ? smallLevel : anotherAppNeedsThisDisplay() ? Self.behind : Self.onTop
         if window.level != level { window.level = level; updateDebug() }
     }
 
@@ -175,7 +210,7 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
         guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
         let focus = controls.focus
         switch event.keyCode {
-        case 53: if !controls.escape() { setFullScreen(false) }; return true   // Escape
+        case 53: if !controls.escape(), shown != .wallpaper { setFullScreen(false) }; return true   // Escape
         case 48: controls.tab(back: event.modifierFlags.contains(.shift)); return true   // Tab
         case 49, 36, 76:                                                       // Space, Return, Enter
             if event.isARepeat { return true }
@@ -217,6 +252,6 @@ private final class RoomHost<Content: View>: NSHostingView<Content> {
         let screen = NSScreen.screens.first { $0.frame == display.frame }
         debug.maxFrameRate = screen?.maximumFramesPerSecond ?? 0
         debug.display = "\(display.name), \(Int(display.frame.width)) × \(Int(display.frame.height)) at \(Int(screen?.backingScaleFactor ?? 1))×"
-        debug.window = !isFullScreen ? "In a window" : window.level == Self.onTop ? "Full screen, on top" : "Full screen, behind the app you're using"
+        debug.window = shown == .wallpaper ? "Wallpaper" : !isFullScreen ? "In a window" : window.level == Self.onTop ? "Full screen, on top" : "Full screen, behind the app you're using"
     }
 }

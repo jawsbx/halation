@@ -60,11 +60,11 @@ struct ControlsView: View {
                     ControlBar(controls: controls, unit: unit * Self.size).offset(x: 80 * unit, y: (layout.height - 32 - 68 * Self.size) * unit).transition(.opacity)
                 }
                 // Follows the message on screen, so the button and its words always change together.
-                if case .message(_, _, let fix?) = words.content, words.opacity > 0.3, !controls.model.isSettingUp {
+                if case .message(_, _, let fix?) = words.content, words.opacity > 0.3, !controls.isWallpaper, !controls.model.isSettingUp {
                     WhiteButton(controls: controls, spot: .message, title: fix.title, unit: unit)
                         .offset(x: 96 * unit, y: (layout.height / 2 + 72) * unit).opacity(words.opacity)
                 }
-                if controls.isTuning, !controls.model.isSettingUp {
+                if controls.isTuning, !controls.isWallpaper, !controls.model.isSettingUp {
                     TunePanel(controls: controls, unit: unit * Self.size).offset(x: (layout.width - 40 - 352 * Self.size) * unit, y: 20 * unit).transition(.opacity)
                 }
                 if controls.showsSetup { SetupView(controls: controls, unit: unit, height: layout.height).transition(.opacity) }
@@ -106,7 +106,7 @@ private struct ControlBar: View {
     }
 }
 
-private struct TunePanel: View {
+struct TunePanel: View {
     let controls: Controls, unit: Double
 
     var body: some View {
@@ -120,12 +120,13 @@ private struct TunePanel: View {
                 }
             }
             .padding(.bottom, -3 * unit)
-            ForEach(rows.filter { $0.spot != .covers && $0.spot != .display }, id: \.spot) { row($0) }
+            ForEach(rows.filter { ![.covers, .display, .showAs].contains($0.spot) }, id: \.spot) { row($0) }
             HStack(alignment: .top, spacing: 17 * unit) {
                 VStack(alignment: .leading, spacing: 5 * unit) { label("Glow"); GlowSlider(controls: controls, unit: unit) }
                 if let covers = rows.first(where: { $0.spot == .covers }) { row(covers).frame(width: 146 * unit) }
             }
             if let display = rows.first(where: { $0.spot == .display }), !display.options.isEmpty { row(display) }
+            if let place = rows.first(where: { $0.spot == .showAs }) { row(place) }
             HStack(spacing: 6 * unit) {
                 VStack(alignment: .leading, spacing: 0) {
                     label("Lyric timing")

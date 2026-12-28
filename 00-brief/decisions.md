@@ -17,6 +17,7 @@
 | 25 | Titles over the artist get the white line too (27 December) | When a cover's lettering covers the artist or sits above them, it's cut out and outlined with them |
 | 26 | Works with any album, EP or single (27 December) | No supported list and no album-specific code. Every part has a designed fallback. See the [brief](design-brief.md) |
 | 27 | Show faces in Collage (27 December) | When a title fills the top, the view starts there, then drifts down until the whole face shows |
+| 29 | Also a desktop wallpaper (27 December) | Changes decision 2. Icons, windows and the Dock stay on top. See [step 11](../03-build/step-11-wallpaper.md) |
 | 28 | Test the sound before building (27 December) | Proven: Halation can hear Spotify, and only Spotify, and you confirmed the beat is in time. Restarting Spotify and changing speakers are still to test. See [step 3](../03-build/step-03-sound.md) |
 
 You first asked for the Spotify API and a browser sign-in for a key. Decision 1 makes both unnecessary. If you later want queue or playlist features, that would have to be a separate app without lyrics.

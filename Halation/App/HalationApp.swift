@@ -44,6 +44,7 @@ import AppKit
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "debugOverlay") { room.toggleDebug() }
         if UserDefaults.standard.bool(forKey: "testUnplug") { pretendToUnplug() }
+        if UserDefaults.standard.bool(forKey: "testWallpaper") { room.set(.wallpaper) }
         if UserDefaults.standard.bool(forKey: "testEscape") { leaveAndReturn() }
         if UserDefaults.standard.bool(forKey: "testWords") { model.choice = .words }
         if UserDefaults.standard.bool(forKey: "testCover") { model.choice = .cover }
@@ -131,6 +132,8 @@ import AppKit
         let view = add("View")
         let full = view.addItem(withTitle: "Full Screen", action: #selector(toggleFullScreen), keyEquivalent: "f")
         full.keyEquivalentModifierMask = [.command, .control]; full.target = self
+        let wallpaper = view.addItem(withTitle: "Wallpaper", action: #selector(toggleWallpaper), keyEquivalent: "w")
+        wallpaper.keyEquivalentModifierMask = [.command, .control]; wallpaper.target = self
         let display = view.addItem(withTitle: "Display", action: nil, keyEquivalent: ""), list = NSMenu(title: "Display")
         list.delegate = self; display.submenu = list
         let tune = view.addItem(withTitle: "Tune", action: #selector(toggleTune), keyEquivalent: "t")
@@ -227,6 +230,8 @@ import AppKit
         case #selector(chooseScene(_:)): item.state = name == model?.choice?.rawValue ?? "Auto" ? .on : .off
         case #selector(chooseMarks(_:)): item.state = name == settings.marks.rawValue ? .on : .off
         case #selector(chooseLyrics(_:)): item.state = name == settings.lyricStyle.rawValue ? .on : .off
+        case #selector(toggleFullScreen): item.state = room?.showAs == .fullScreen ? .on : .off
+        case #selector(toggleWallpaper): item.state = room?.showAs == .wallpaper ? .on : .off
         case #selector(toggleTune): item.state = room?.controls.isTuning == true ? .on : .off; return model?.isSettingUp == false
         case #selector(toggleOtherCovers): item.state = settings.showsOtherCovers ? .on : .off
         case #selector(toggleLyrics): item.state = settings.looksUpLyrics ? .on : .off
@@ -242,7 +247,8 @@ import AppKit
     }
 
     @objc private func chooseDisplay(_ item: NSMenuItem) { room?.choose(displayID: item.representedObject as? String) }
-    @objc private func toggleFullScreen() { room.map { $0.setFullScreen(!$0.isFullScreen) } }
+    @objc private func toggleFullScreen() { room.map { $0.choose($0.showAs == .fullScreen ? .window : .fullScreen) } }
+    @objc private func toggleWallpaper() { room.map { $0.choose($0.showAs == .wallpaper ? .fullScreen : .wallpaper) } }
     @objc private func toggleDebug() { room?.toggleDebug() }
 
     #if DEBUG

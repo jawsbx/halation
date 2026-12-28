@@ -67,7 +67,7 @@ Two rules for building it:
 
 ## Not in version 1
 
-- **Lock screen and desktop overlay.** You chose full screen only. Drawing on the lock screen also needs unofficial macOS methods.
+- **Lock screen and desktop overlay.** You chose full screen only. (Desktop wallpaper was [added later](../03-build/step-11-wallpaper.md).) Drawing on the lock screen also needs unofficial macOS methods.
 - **Queue, playlists, search and other devices.** These need Spotify's Web API, which conflicts with lyrics. See [decisions](decisions.md).
 - **Other music apps, Windows, sharing, selling, video export.**
 

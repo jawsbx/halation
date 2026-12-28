@@ -18,6 +18,7 @@ Work in order. Each step ends with something you can see and check.
 | [8. Scenes](step-08-scenes.md) | 4, 5, 7 | Low |
 | [9. Controls and setup](step-09-controls-and-setup.md) | 8 | Low |
 | [10. Polish](step-10-polish.md) | 9 | Medium |
+| [11. Wallpaper](step-11-wallpaper.md) | 9 | Low |
 
 ## Check-ins with you
 

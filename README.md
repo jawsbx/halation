@@ -17,6 +17,7 @@ These are design frames. The album, artist and lyrics in them are invented.
 - **Light:** a glow travels around the edge of the screen once per song and pulses with the beat. Its colour comes from the album cover.
 - **Cover:** the art is torn, cut out and outlined on your Mac. Other covers of the same album fade in when they exist.
 - **Words:** lyrics rise into focus as they're sung, when synced lyrics are available.
+- **Wallpaper:** it can run as your desktop background, behind your icons and windows, with controls in the menu bar.
 - **Scenes:** the room moves between cover, words and collage by itself, or you can choose one.
 
 It's a personal project, tested on one MacBook Pro (M3 Pro) and one external monitor.
@@ -54,7 +55,7 @@ The project was designed and built in steps with Claude Code, and the working no
 | [00-brief](00-brief/) | [Design brief](00-brief/design-brief.md), research, [decisions](00-brief/decisions.md) |
 | [01-design](01-design/) | Colour, type, layout, motion, screen copy, design frames |
 | [02-architecture](02-architecture/) | How the parts fit together, data and timing, permissions |
-| [03-build](03-build/) | The ten build steps, with checks and measurements |
+| [03-build](03-build/) | The build steps, with checks and measurements |
 | [04-quality](04-quality/) | Test plan |
 | [05-sound-test](05-sound-test/) | A small app that proved Halation could follow Spotify's sound |
 | [Halation](Halation/) | The app and its tests |
