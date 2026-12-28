@@ -40,6 +40,7 @@ pub struct Room {
     pub tuning: bool,
     pub fullscreen: bool,
     pub display_name: String,
+    pointer: (f64, f64),
     touched: f64,
     pub setup: bool,
     typeface: Type,
@@ -87,6 +88,7 @@ impl Room {
             tuning: false,
             fullscreen: true,
             display_name: "current".into(),
+            pointer: (0.0, 0.0),
             touched: 0.0,
             typeface: Type::load(),
             last: now(),
@@ -119,7 +121,7 @@ impl Room {
             SoundFrame::default()
         };
         let playing = matches!(&self.state, SpotifyState::Item(item) if item.state == PlayState::Playing);
-        let look = self.light.step(
+        let mut look = self.light.step(
             &LightInput {
                 what: match &self.state {
                     SpotifyState::Item(item) => LightWhat::Song(item.id.clone()),
@@ -135,6 +137,7 @@ impl Room {
             },
             passed,
         );
+        look.strength *= self.settings.glow() as f32;
         if time - self.touched > 3.0 && playing && !self.tuning {
             self.controls = false;
         }
@@ -167,6 +170,69 @@ impl Room {
     pub fn touch(&mut self) {
         self.touched = now();
         self.controls = true;
+    }
+
+    pub fn pointer(&mut self, x: f64, y: f64) {
+        self.pointer = (x, y);
+        self.touch();
+    }
+
+    pub fn click(&mut self, width: u32, height: u32) -> Option<UiAction> {
+        let layout = RoomLayout::new(width as f64, height as f64);
+        let hit = hits(layout, self.controls || self.tuning, self.tuning)
+            .into_iter()
+            .find(|hit| hit.contains(self.pointer.0, self.pointer.1))?;
+        self.touch();
+        Some(match hit.action {
+            UiAction::Previous => {
+                self.previous();
+                UiAction::Previous
+            }
+            UiAction::Play => {
+                self.key_space();
+                UiAction::Play
+            }
+            UiAction::Next => {
+                self.next();
+                UiAction::Next
+            }
+            UiAction::Tune => {
+                self.toggle_tune();
+                UiAction::Tune
+            }
+            UiAction::Scene => {
+                self.cycle_scene();
+                UiAction::Scene
+            }
+            UiAction::Light => {
+                self.cycle_light();
+                UiAction::Light
+            }
+            UiAction::Lyrics => {
+                self.cycle_lyrics();
+                UiAction::Lyrics
+            }
+            UiAction::Glow => {
+                let next = if self.settings.glow() >= 1.0 { 0.4 } else { (self.settings.glow() + 0.2).min(1.0) };
+                self.settings.set_glow(next);
+                UiAction::Glow
+            }
+            UiAction::Covers => {
+                self.settings.set_shows_other_covers(!self.settings.shows_other_covers());
+                UiAction::Covers
+            }
+            other => other,
+        })
+    }
+
+    pub fn cycle_scene(&mut self) {
+        self.choice = match self.choice {
+            None => Some(RoomScene::Cover),
+            Some(RoomScene::Cover) => Some(RoomScene::Words),
+            Some(RoomScene::Words) => Some(RoomScene::Collage),
+            Some(RoomScene::Collage) => None,
+        };
+        self.touch();
     }
 
     pub fn key_space(&mut self) {
@@ -270,25 +336,29 @@ impl Room {
         }
         match &self.state {
             SpotifyState::Item(item) => {
-                let title_y = if scene == RoomScene::Words { 120.0 } else { layout.title_top() };
                 let text_width = ((layout.tear() - 96.0 - 48.0) * layout.scale) as f32;
-                let title_h = self.typeface.draw_wrapped(&mut canvas, &item.title, 96.0 * unit, title_y as f32 * unit, 56.0 * unit, text_width, [255, 255, 255, 255]);
-                self.typeface.draw_wrapped(&mut canvas, &item.artist, 96.0 * unit, title_y as f32 * unit + title_h + 12.0 * unit, 24.0 * unit, text_width, [200, 206, 220, 255]);
+                let singing = scene == RoomScene::Words && self.sheet.is_some();
+                if !singing {
+                    let title_y = layout.title_top();
+                    let title_h = self.typeface.draw_wrapped(&mut canvas, &item.title, 96.0 * unit, title_y as f32 * unit, 56.0 * unit, text_width, [255, 255, 255, 255]);
+                    self.typeface.draw_wrapped(&mut canvas, &item.artist, 96.0 * unit, title_y as f32 * unit + title_h + 12.0 * unit, 24.0 * unit, text_width, [200, 206, 220, 255]);
+                }
                 if scene == RoomScene::Words {
                     if let Some(sheet) = &self.sheet {
                         let lines = sheet.lines(position, self.settings.lyric_style(), false);
-                        for (i, line) in lines.iter().enumerate() {
-                            let text = line.phrase.text();
-                            let alpha = (line.opacity * 255.0) as u8;
-                            self.typeface.draw_wrapped(
-                                &mut canvas,
-                                &text,
-                                96.0 * unit,
-                                (360.0 + i as f64 * 48.0 + line.up * 20.0) as f32 * unit,
-                                28.0 * unit,
-                                text_width,
-                                [255, 255, 255, alpha],
-                            );
+                        let glow = glow_rgb(self.glow);
+                        for line in &lines {
+                            let size = (line.phrase.size.points() as f32 * 0.42 * unit).max(22.0 * unit);
+                            let mut x = 96.0 * unit;
+                            let y = (layout.height as f32 - 210.0 * unit) - (line.up as f32 * 78.0 * unit) - (line.pushed as f32 * 36.0 * unit);
+                            for (word, look) in line.phrase.words.iter().zip(line.words.iter()) {
+                                let mut look = look.clone();
+                                look.opacity *= line.opacity;
+                                x += self.typeface.draw_word(&mut canvas, &word.text, x, y, size, [255, 255, 255, 255], &look, line.blur as f32 * unit, glow);
+                                if !word.joins_next {
+                                    x += size * 0.08;
+                                }
+                            }
                         }
                     } else {
                         self.typeface.draw(&mut canvas, "No synced lyrics for this one.", 96.0 * unit, 400.0 * unit, 22.0 * unit, [200, 206, 220, 220]);
@@ -302,32 +372,40 @@ impl Room {
                 self.message(&mut canvas, unit, "Halation can’t see Spotify yet", "Allow Halation to read the current song.")
             }
         }
-        if self.controls || self.tuning {
-            self.typeface.draw(&mut canvas, "Previous   Play   Next   Tune", 72.0 * unit, (layout.height as f32 - 64.0) * unit, 20.0 * unit, [255, 255, 255, 230]);
-        }
-        if self.tuning {
-            let lines = [
-                format!("Scene  {}", self.choice.map(|scene| scene.raw()).unwrap_or("Auto")),
-                format!("Light  {:?}", self.settings.light_mode()),
-                format!("Lyrics  {:?}", self.settings.lyric_style()),
-                format!("Glow  {:.2}", self.settings.glow()),
-                format!("Display  {}", self.display_name),
-                if self.fullscreen { "Show as  Full screen".into() } else { "Show as  Window".into() },
-                "1 Cover  2 Words  3 Collage  0 Auto   L light  Y lyrics  D display  W window".into(),
-            ];
-            for (i, line) in lines.iter().enumerate() {
-                self.typeface.draw(&mut canvas, line, 72.0 * unit, (80.0 + i as f32 * 28.0) * unit, 18.0 * unit, [255, 255, 255, 240]);
-            }
+        for hit in hits(layout, self.controls || self.tuning, self.tuning) {
+            let label = match hit.action {
+                UiAction::Previous => "Previous".to_string(),
+                UiAction::Play => "Play".to_string(),
+                UiAction::Next => "Next".to_string(),
+                UiAction::Tune => "Tune".to_string(),
+                UiAction::Scene => format!("Scene   {}", self.choice.map(|scene| scene.raw()).unwrap_or("Auto")),
+                UiAction::Light => format!("Light   {:?}", self.settings.light_mode()),
+                UiAction::Lyrics => format!("Lyrics   {:?}", self.settings.lyric_style()),
+                UiAction::Glow => format!("Glow   {:.2}", self.settings.glow()),
+                UiAction::Covers => format!("Other covers   {}", if self.settings.shows_other_covers() { "On" } else { "Off" }),
+                UiAction::Display => format!("Display   {}", self.display_name),
+                UiAction::ShowAs => format!("Show as   {}", if self.fullscreen { "Full screen" } else { "Window" }),
+            };
+            self.typeface.draw(&mut canvas, &label, hit.x as f32, hit.y as f32, 20.0 * unit, [255, 255, 255, 235]);
         }
         canvas
     }
 
     fn load_cover(&self, name: &str) -> Option<RgbaImage> {
+        let name = name.trim();
+        if let Some(path) = crate::http::file_path(name) {
+            return image::open(path).ok().map(|image| image.to_rgba8());
+        }
         if name.starts_with("http://") || name.starts_with("https://") {
             let store = CoverStore::new(self.paths.covers_dir());
-            store.load(name, 1).ok()?;
-            let file = self.paths.covers_dir().join(cache_name(name)).join("cover");
-            return image::open(file).ok().map(|image| image.to_rgba8());
+            if store.load(name, 1).is_ok() {
+                let file = self.paths.covers_dir().join(cache_name(name)).join("cover");
+                if let Ok(image) = image::open(file) {
+                    return Some(image.to_rgba8());
+                }
+            }
+            let bytes = crate::http::download(name).ok()?;
+            return image::load_from_memory(&bytes).ok().map(|image| image.to_rgba8());
         }
         let path = self.covers.join(format!("{name}.jpg"));
         image::open(path).ok().map(|image| image.to_rgba8())
@@ -428,6 +506,71 @@ impl SpotifyLink for TickingFake {
         self.0.publish();
         self.0.take_reading()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiAction {
+    Previous,
+    Play,
+    Next,
+    Tune,
+    Scene,
+    Light,
+    Lyrics,
+    Glow,
+    Covers,
+    Display,
+    ShowAs,
+}
+
+struct Hit {
+    action: UiAction,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+impl Hit {
+    fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && y >= self.y && x <= self.x + self.w && y <= self.y + self.h
+    }
+}
+
+fn hits(layout: RoomLayout, bar: bool, tuning: bool) -> Vec<Hit> {
+    let unit = layout.scale;
+    let mut out = Vec::new();
+    if bar {
+        let y = (layout.height - 64.0) * unit;
+        for (i, action) in [UiAction::Previous, UiAction::Play, UiAction::Next, UiAction::Tune].into_iter().enumerate() {
+            out.push(Hit {
+                action,
+                x: (72.0 + i as f64 * 120.0) * unit,
+                y: y - 8.0 * unit,
+                w: 110.0 * unit,
+                h: 36.0 * unit,
+            });
+        }
+    }
+    if tuning {
+        for (i, action) in [UiAction::Scene, UiAction::Light, UiAction::Lyrics, UiAction::Glow, UiAction::Covers, UiAction::Display, UiAction::ShowAs]
+            .into_iter()
+            .enumerate()
+        {
+            out.push(Hit {
+                action,
+                x: 72.0 * unit,
+                y: (72.0 + i as f64 * 36.0) * unit,
+                w: 420.0 * unit,
+                h: 32.0 * unit,
+            });
+        }
+    }
+    out
+}
+
+fn glow_rgb(hex: i32) -> [u8; 3] {
+    [((hex >> 16) & 255) as u8, ((hex >> 8) & 255) as u8, (hex & 255) as u8]
 }
 
 fn playing_now(state: &SpotifyState) -> bool {

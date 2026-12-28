@@ -39,7 +39,7 @@ pub fn torn_print(layout: RoomLayout, cover: &RgbaImage, glow: i32) -> Print {
         }
     }
     Print {
-        soft: blur(&picture, 8),
+        soft: blur(&picture, 18),
         picture,
     }
 }
