@@ -41,6 +41,7 @@ pub use capture::choose_linux_node;
 pub use halation_core::{SpotifyCommand, SpotifyLink, SpotifyState};
 pub use spotify::state_from_mpris;
 
+pub use room::UiAction;
 pub use window::run;
 
 pub mod print_for_tests {

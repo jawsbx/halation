@@ -5,7 +5,7 @@ use crate::settings::Settings;
 use crate::Paths;
 use halation_core::RoomScene;
 use std::sync::Arc;
-use winit::event::{ElementState, Event, WindowEvent};
+use winit::event::{ElementState, Event, MouseButton, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Fullscreen, WindowBuilder};
@@ -44,7 +44,34 @@ pub fn run(fake: bool) {
                 Event::WindowEvent { event, .. } => match event {
                     WindowEvent::CloseRequested => target.exit(),
                     WindowEvent::Resized(size) => gpu.resize(size.width, size.height),
-                    WindowEvent::CursorMoved { .. } => room.touch(),
+                    WindowEvent::CursorMoved { position, .. } => room.pointer(position.x, position.y),
+                    WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                        let size = window.inner_size();
+                        match room.click(size.width.max(1), size.height.max(1)) {
+                            Some(crate::room::UiAction::Display) => {
+                                if !monitors.is_empty() {
+                                    let next = display.map(|index| (index + 1) % monitors.len()).unwrap_or(0);
+                                    display = Some(next);
+                                    let monitor = monitors[next].clone();
+                                    room.display_name = monitor.name().unwrap_or_else(|| format!("Display {}", next + 1));
+                                    room.remember_display(monitor.name());
+                                    if room.fullscreen {
+                                        window.set_fullscreen(Some(Fullscreen::Borderless(Some(monitor))));
+                                    }
+                                }
+                            }
+                            Some(crate::room::UiAction::ShowAs) => {
+                                room.fullscreen = !room.fullscreen;
+                                if room.fullscreen {
+                                    let monitor = display.and_then(|index| monitors.get(index).cloned());
+                                    window.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+                                } else {
+                                    window.set_fullscreen(None);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                         match event.logical_key.as_ref() {
                             Key::Named(NamedKey::Escape) => {
