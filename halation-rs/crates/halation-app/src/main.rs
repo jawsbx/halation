@@ -1,6 +1,6 @@
 fn main() {
     println!(
-        "Halation Rust workspace scaffold ({})",
+        "Halation adapters ready ({})",
         halation_core::crate_name()
     );
 }
