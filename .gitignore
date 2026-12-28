@@ -4,3 +4,4 @@ xcuserdata/
 DerivedData/
 build/
 *.app
+halation-rs/target/
